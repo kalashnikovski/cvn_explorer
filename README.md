@@ -6,6 +6,8 @@ It reads blocks from a running CVN node over the node's ordinary HTTP answers, k
 
 It is written in Rust. It shares no code with the node.
 
+Covenant Standard is at https://covenantstandard.online, and the node's source is at https://github.com/kalashnikovski/cvn_node. The project has two accounts and no others: [@CVNStandard](https://x.com/CVNStandard) on X and a [Discord server](https://discord.gg/7YZwyjnAvF).
+
 ## 1. What you need
 
 - **A CVN node to read from.** For a public explorer this should be a node of your own on the same machine, not a seed: a seed should do one job. For a first look, a seed's web address works.

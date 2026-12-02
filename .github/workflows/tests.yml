@@ -1,0 +1,33 @@
+name: Tests
+
+# Builds the explorer on Linux and runs its checks on each push and pull
+# request. The tests need no network and no node.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Test and build on Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The runner comes with Rust. It is brought up to the newest stable
+      # release, with the two tools the checks below use.
+      - run: rustup update stable && rustup default stable && rustup component add rustfmt clippy
+      - run: cargo --version
+      - name: The code is formatted as cargo fmt writes it
+        run: cargo fmt --check
+      - name: Clippy has nothing to say
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Every test passes
+        run: cargo test --locked
+      - name: The program builds as it is run
+        run: cargo build --release --locked
+      - name: The built program starts and says what it is
+        run: ./target/release/cvn_explorer --help
