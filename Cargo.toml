@@ -1,0 +1,20 @@
+[package]
+name = "cvn_explorer"
+version = "0.1.0"
+edition = "2024"
+description = "Block explorer for Covenant Standard (CVN): reads blocks from a node, keeps its own index, serves pages and JSON"
+license = "MIT"
+
+[dependencies]
+anyhow = "1.0.105"
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "macros", "signal", "sync"] }
+ureq = { version = "3.5.2", features = ["json"] }
+
+# Amounts are added up as whole numbers of units. A sum that ran past what a
+# 64-bit number holds must stop the program, not wrap round to a wrong figure.
+[profile.release]
+overflow-checks = true
