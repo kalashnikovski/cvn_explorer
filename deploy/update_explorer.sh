@@ -66,8 +66,22 @@ echo "== Building"
 # Built beside the program that is running, and moved into place only once
 # the build has succeeded.
 export RUSTUP_HOME="$TOOLS/rustup" CARGO_HOME="$TOOLS/cargo"
-rustup toolchain install stable --profile minimal
-(cd "$DIR" && rustup run stable cargo build --release --locked)
+# Ubuntu's rustup is asked only to fetch Rust. It is told not to look for a
+# newer version of itself: it was installed by apt, not into this folder,
+# and stops with an error when it looks for itself here. The programs it
+# fetched are then used directly, from where it put them.
+rustup toolchain install stable --profile minimal --no-self-update || true
+RUST_BIN=""
+for candidate in "$RUSTUP_HOME"/toolchains/stable-*/bin; do
+  if [ -x "$candidate/cargo" ] && [ -x "$candidate/rustc" ]; then
+    RUST_BIN="$candidate"
+  fi
+done
+if [ -z "$RUST_BIN" ]; then
+  echo "Rust could not be fetched: no cargo and rustc were found under $RUSTUP_HOME/toolchains."
+  echo "The lines above say what rustup reported."; exit 1
+fi
+(cd "$DIR" && PATH="$RUST_BIN:$PATH" cargo build --release --locked)
 install -o root -g root -m 755 "$DIR/target/release/cvn_explorer" "$DIR/cvn_explorer.new"
 mv -f "$DIR/cvn_explorer.new" "$DIR/cvn_explorer"
 

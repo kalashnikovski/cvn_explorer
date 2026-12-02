@@ -113,8 +113,22 @@ if ! command -v rustup >/dev/null 2>&1; then
 fi
 export RUSTUP_HOME="$TOOLS/rustup" CARGO_HOME="$TOOLS/cargo"
 install -d -o root -g root -m 755 "$TOOLS"
-rustup toolchain install stable --profile minimal
-echo "   $(rustup run stable cargo --version)"
+# Ubuntu's rustup is asked only to fetch Rust. It is told not to look for a
+# newer version of itself: it was installed by apt, not into this folder,
+# and stops with an error when it looks for itself here. The programs it
+# fetched are then used directly, from where it put them.
+rustup toolchain install stable --profile minimal --no-self-update || true
+RUST_BIN=""
+for candidate in "$RUSTUP_HOME"/toolchains/stable-*/bin; do
+  if [ -x "$candidate/cargo" ] && [ -x "$candidate/rustc" ]; then
+    RUST_BIN="$candidate"
+  fi
+done
+if [ -z "$RUST_BIN" ]; then
+  echo "Rust could not be fetched: no cargo and rustc were found under $RUSTUP_HOME/toolchains."
+  echo "The lines above say what rustup reported."; exit 1
+fi
+echo "   $("$RUST_BIN/cargo" --version)"
 
 echo "== Getting the source"
 if [ ! -d "$DIR/.git" ]; then
@@ -135,7 +149,7 @@ echo "== Building (a few minutes the first time)"
 # explorer that is running keeps its own file until it is restarted. The
 # source and the program stay root's: the explorer's user can run the
 # program but never change it.
-(cd "$DIR" && rustup run stable cargo build --release --locked)
+(cd "$DIR" && PATH="$RUST_BIN:$PATH" cargo build --release --locked)
 install -o root -g root -m 755 "$DIR/target/release/cvn_explorer" "$DIR/cvn_explorer.new"
 mv -f "$DIR/cvn_explorer.new" "$DIR/cvn_explorer"
 chmod 755 "$DIR"
