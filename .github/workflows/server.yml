@@ -56,7 +56,20 @@ jobs:
           test ! -e /opt/cvn_explorer
           test ! -e /etc/systemd/system/cvn-explorer-devnet.service
       - name: Install, reading the development network from a seed
-        run: sudo bash deploy/install_explorer.sh devnet "$NODE"
+        # If the install stops, its last lines are attached to the run as a
+        # note. A note can be read by anyone; the run's full log only by
+        # someone signed in to GitHub.
+        run: |
+          set +e
+          sudo bash deploy/install_explorer.sh devnet "$NODE" 2>&1 | tee install.log
+          code=${PIPESTATUS[0]}
+          set -e
+          if [ "$code" -ne 0 ]; then
+            printf "::error title=The install stopped with code %s. Its last lines::" "$code"
+            tail -n 30 install.log | sed "s/%/%25/g" | awk "{printf \"%s%%0A\", \$0}"
+            echo
+            exit "$code"
+          fi
       - name: It is in step, and its supply is 50 CVN a block less the vault
         run: |
           curl -sf "$HERE/api/status" | tee status.json
@@ -111,3 +124,9 @@ jobs:
       - name: What the explorer logged
         if: always()
         run: sudo journalctl -u cvn-explorer-devnet --no-pager -n 80 || true
+      - name: If anything above failed, say what the explorer logged in a note
+        if: failure()
+        run: |
+          printf "::error title=The service and its last log lines::"
+          { systemctl is-active cvn-explorer-devnet 2>&1 || true; sudo journalctl -u cvn-explorer-devnet --no-pager -n 20 2>&1 || true; curl -s --max-time 5 "$HERE/api/status" 2>&1 || true; } | sed "s/%/%25/g" | awk "{printf \"%s%%0A\", \$0}"
+          echo
