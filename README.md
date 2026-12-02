@@ -49,7 +49,37 @@ With nothing else said, it reads from `http://127.0.0.1:18081` (the node's sync 
 | `--poll-seconds N` | how often the node is asked for news, 1 to 60 | 5 |
 | `--sweep-blocks N`, `--vault-blocks N` | only for a devnet whose nodes were started with `CVN_DEVNET_SWEEP_BLOCKS` or `CVN_DEVNET_VAULT_BLOCKS`; give the same figures | the launch figures |
 
-The explorer serves plain HTTP on the machine it runs on. To put it on the internet, put a web server that does HTTPS (Caddy or nginx, as on the seeds) in front of it and point that at the `--listen` address.
+The explorer serves plain HTTP on the machine it runs on. To put it on the internet, a web server that does HTTPS goes in front of it. The scripts below set both up.
+
+### On a Linux server
+
+Three scripts in `deploy/` set the explorer up on an Ubuntu server (24.04 or newer), the way the node's own scripts set up a seed. Each is run as root, says what it is doing, and can be run again safely.
+
+The explorer should have a node of its own on the same server. Set that up first with `deploy/install_seed.sh` from the [node's repository](https://github.com/kalashnikovski/cvn_node). It need not be one of the network's listed seeds, and should not be.
+
+```
+git clone https://github.com/kalashnikovski/cvn_explorer
+cd cvn_explorer
+bash deploy/install_explorer.sh cvn_testnet
+bash deploy/install_https.sh explorer.example.org cvn_testnet
+```
+
+1. **`install_explorer.sh NETWORK`** installs Rust, builds the explorer from the source, and runs it as a service that starts with the server and restarts if it stops. It runs as a user of its own, `cvn-explorer`, which can write only in the index's folder, `/var/lib/cvn_explorer/NETWORK`, and cannot change the program. It answers on the server itself only: port 8088 for the CVN Testnet, 8089 for devnet. The script waits until the explorer is in step with its node and says so. A second argument names a node somewhere else, for a trial: `bash deploy/install_explorer.sh devnet https://singapore.covenantstandard.online`.
+2. **`install_https.sh NAME NETWORK`** puts the explorer on the internet under a name, with a certificate that renews by itself (Caddy and Let's Encrypt). The name must already point at the server. If the name is behind Cloudflare, switch its cloud to grey until the script has finished.
+3. **`update_explorer.sh`** fetches the newest source, rebuilds and restarts. If the build fails, the running explorer is left alone. To build a network's index again, as after devnet is started afresh, name the network: `bash /opt/cvn_explorer/deploy/update_explorer.sh devnet`.
+
+After the first script, on the server:
+
+| To | Run |
+|---|---|
+| see whether it is in step with its node | `curl http://127.0.0.1:8088/api/status` |
+| read its log | `journalctl -u cvn-explorer-cvn_testnet -f` (a line starting `PROBLEM:` is one to read) |
+| compare every balance with the node's | stop the service, then `sudo -u cvn-explorer /opt/cvn_explorer/cvn_explorer check --network cvn_testnet --index /var/lib/cvn_explorer/cvn_testnet/explorer_cvn_testnet.db`, then start it |
+| stop or start it | `systemctl stop cvn-explorer-cvn_testnet`, `systemctl start cvn-explorer-cvn_testnet` |
+
+A server with 2 GB of memory is enough to build it. The build takes a few minutes the first time.
+
+`install_explorer.sh` and `update_explorer.sh` are run on a fresh Ubuntu machine by GitHub whenever they change (`.github/workflows/server.yml`), reading the development network from a seed, and the run checks that the explorer comes up in step with figures that add up. `install_https.sh` cannot be run there, because it needs a real name.
 
 ## 4. What it serves
 
@@ -125,7 +155,7 @@ A devnet started with shortened sweep or vault periods says nothing of it in its
 
 ## 7. Before it goes public
 
-- Run it beside a node of its own, on a name of its own under the project's domain, over HTTPS.
+- Run it beside a node of its own, on a name of its own under the project's domain, over HTTPS. The scripts in `deploy/` do the server's side of that (section 3).
 - If the name is behind Cloudflare, add a rule that lets CoinGecko's requests through to `/api/supply`. CoinGecko names two headers: `User-Agent: Coingecko +https://coingecko.com/` and `X-Requested-With: com.coingecko`.
 - The explorer has no limit of its own on how often one caller may ask. Every answer is cheap (a millisecond or two, measured on one machine), and the web server or Cloudflare in front of it should set the limit. It answers 64 requests at once and tells any beyond that to come back in a moment. It sets no time limit on a slow connection; the web server in front must.
 - Once an address has been given to a tracker, it must not change. A tracker keeps asking the same address for years.
@@ -136,7 +166,7 @@ A devnet started with shortened sweep or vault periods says nothing of it in its
 cargo test
 ```
 
-The tests need no network and no node. The main ones:
+GitHub runs them on Linux at every push (`.github/workflows/tests.yml`). The tests need no network and no node. The main ones:
 
 - `tests/go_chain.rs` puts a chain of 100 blocks written by the Go node into the index and, after every block, holds the vault, what is set aside, every balance and every coin against what the Go node itself held. The chain is on a small economy where a coin is swept after 25 blocks, so sweeps, fifths going to the vault, vault payouts and the end of new coins all happen within it. The same file then takes the blocks out one by one and checks each step backwards.
 - `tests/replaced_blocks.rs` has a node in memory replace one block, several, exactly 100, and more; move to a shorter branch; change branch between two of the explorer's questions; and replace blocks that swept coins. After each, the index is compared, row for row, with one that never saw the replaced blocks.

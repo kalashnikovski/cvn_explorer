@@ -1,0 +1,113 @@
+name: Server install
+
+# Installs the explorer on a fresh Ubuntu machine exactly as the guide tells
+# a person to, and checks that what comes out works: a service of its own,
+# under a user of its own, in step with a node, with figures that add up.
+#
+# It reads the development network from one of the project's seeds, with
+# the same read-only requests any node or browser makes. It runs only when
+# the server scripts change, or when started by hand.
+#
+# install_https.sh is not run here: it needs a name that points at the
+# machine, which a machine that lives for five minutes has not got.
+
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/**", ".github/workflows/server.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Install on a fresh Ubuntu 24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      NODE: https://singapore.covenantstandard.online
+      HERE: http://127.0.0.1:8089
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: The scripts are sound shell
+        run: |
+          for script in deploy/*.sh; do bash -n "$script"; done
+          shellcheck --severity=error deploy/*.sh
+          # Everything shellcheck has to say, for a person to read. Only an
+          # error stops the run.
+          shellcheck deploy/*.sh || true
+      - name: Bad input is refused before anything is touched
+        run: |
+          refused() {
+            if "$@"; then
+              echo "NOT REFUSED: $*"
+              exit 1
+            fi
+          }
+          refused sudo bash deploy/install_explorer.sh mainnet
+          refused sudo bash deploy/install_explorer.sh devnet "http://x;reboot"
+          refused sudo CVN_DEVNET_SWEEP_BLOCKS=30 bash deploy/install_explorer.sh cvn_testnet
+          refused sudo CVN_DEVNET_SWEEP_BLOCKS=0 bash deploy/install_explorer.sh devnet
+          refused sudo bash deploy/update_explorer.sh ../etc
+          refused sudo bash deploy/update_explorer.sh devnet
+          refused sudo bash deploy/install_https.sh "not a name" devnet
+          refused sudo bash deploy/install_https.sh explorer devnet
+          test ! -e /opt/cvn_explorer
+          test ! -e /etc/systemd/system/cvn-explorer-devnet.service
+      - name: Install, reading the development network from a seed
+        run: sudo bash deploy/install_explorer.sh devnet "$NODE"
+      - name: It is in step, and its supply is 50 CVN a block less the vault
+        run: |
+          curl -sf "$HERE/api/status" | tee status.json
+          jq -e ".in_step == true and .problem == null and .network == \"devnet\"" status.json
+          curl -sf "$HERE/api/supply" | tee supply.json
+          jq -e ".issued_units == .height * 5000000000 and .circulating_units == .issued_units - .vault_units and .height > 9000" supply.json
+          curl -sf "$HERE/api/network" | jq -e ".hashrate > 0 and .hashrate_blocks == 120"
+      - name: A block, a transfer and an address can be looked up
+        run: |
+          curl -sf "$HERE/api/block/2095" | jq -e ".transaction_count == 2 and (.reward_outputs | length) == 1"
+          TRANSFER=TX_20c42704e58e790ca2b4c9a13ca6f73c39d67e69beea6648cec2e6374a1ba1a7
+          curl -sf "$HERE/api/tx/$TRANSFER" | jq -e ".block_height == 2095 and .spent_units == 2000000000000 and .blocks_on_top > 7000"
+          MINER=$(curl -sf "$HERE/api/block/1" | jq -r .miner)
+          curl -sf "$HERE/api/address/$MINER" | jq -e ".seen == true and .balance_units > 0"
+          for page in / /blocks /block/2095 "/tx/$TRANSFER" "/address/$MINER" /richlist /miners /api; do
+            curl -sf -o /dev/null "$HERE$page"
+          done
+          test "$(curl -s -o /dev/null -w "%{http_code}" "$HERE/search?q=2095")" = 303
+      - name: It runs as a user of its own, which cannot change the program
+        run: |
+          test "$(systemctl show -p User --value cvn-explorer-devnet)" = cvn-explorer
+          test "$(systemctl is-enabled cvn-explorer-devnet)" = enabled
+          if sudo -u cvn-explorer test -w /opt/cvn_explorer/cvn_explorer; then echo "the program can be changed by its own user"; exit 1; fi
+          if sudo -u cvn-explorer test -w /opt/cvn_explorer; then echo "the program's folder can be changed by its own user"; exit 1; fi
+          sudo -u cvn-explorer test -w /var/lib/cvn_explorer/devnet
+          # It answers on this machine only, not on any outside address.
+          sudo ss -ltnp | grep cvn_explorer | tee listening.txt
+          test -s listening.txt
+          if grep -v "127.0.0.1:8089" listening.txt; then echo "it listens somewhere else too"; exit 1; fi
+      - name: The explorer's own check against the node finds nothing
+        run: |
+          sudo systemctl stop cvn-explorer-devnet
+          sudo -u cvn-explorer /opt/cvn_explorer/cvn_explorer check --network devnet --node "$NODE" --index /var/lib/cvn_explorer/devnet/explorer_devnet.db
+          sudo systemctl start cvn-explorer-devnet
+      - name: Installing again is safe and keeps the index
+        run: |
+          BEFORE=$(sudo stat -c %i /var/lib/cvn_explorer/devnet/explorer_devnet.db)
+          sudo bash /opt/cvn_explorer/deploy/install_explorer.sh devnet "$NODE"
+          test "$BEFORE" = "$(sudo stat -c %i /var/lib/cvn_explorer/devnet/explorer_devnet.db)"
+      - name: Updating rebuilds, and builds the index again when asked
+        run: |
+          SINCE=$(date "+%Y-%m-%d %H:%M:%S")
+          sudo bash /opt/cvn_explorer/deploy/update_explorer.sh devnet
+          for attempt in $(seq 1 60); do
+            if curl -s "$HERE/api/status" | jq -e ".in_step == true" >/dev/null; then break; fi
+            sleep 2
+          done
+          curl -sf "$HERE/api/status" | jq -e ".in_step == true and .problem == null"
+          # The explorer says so when it starts with nothing and reads the
+          # chain from its first block.
+          sudo journalctl -u cvn-explorer-devnet --since "$SINCE" --no-pager | grep "the index is empty; reading the chain from block 0"
+      - name: What the explorer logged
+        if: always()
+        run: sudo journalctl -u cvn-explorer-devnet --no-pager -n 80 || true
