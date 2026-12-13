@@ -6,7 +6,7 @@ It reads blocks from a running CVN node over the node's ordinary HTTP answers, k
 
 It is written in Rust. It shares no code with the node.
 
-Covenant Standard is at https://covenantstandard.online, and the node's source is at https://github.com/kalashnikovski/cvn_node. The project has two accounts and no others: [@CVNStandard](https://x.com/CVNStandard) on X and a [Discord server](https://discord.gg/7YZwyjnAvF).
+Covenant Standard is at https://covenantstandard.online, and the node's source is at https://github.com/kalashnikovski/cvn_rust. (The node was first written in Go, at https://github.com/kalashnikovski/cvn_node; the Rust program has run the development network since it was started afresh in December 2026.) The project has two accounts and no others: [@CVNStandard](https://x.com/CVNStandard) on X and a [Discord server](https://discord.gg/7YZwyjnAvF).
 
 ## 1. What you need
 
@@ -55,7 +55,15 @@ The explorer serves plain HTTP on the machine it runs on. To put it on the inter
 
 Three scripts in `deploy/` set the explorer up on an Ubuntu server (24.04 or newer), the way the node's own scripts set up a seed. Each is run as root, says what it is doing, and can be run again safely.
 
-The explorer should have a node of its own on the same server. Set that up first with `deploy/install_seed.sh` from the [node's repository](https://github.com/kalashnikovski/cvn_node). It need not be one of the network's listed seeds, and should not be.
+The explorer should have a node of its own on the same server. Set that up first with `deploy/install_seed.sh` from the [node's repository](https://github.com/kalashnikovski/cvn_rust/tree/main/deploy), whose own page says what each word is and what has not been tried. It fetches a release's package, checks its sum and runs the node as the service `cvn-seed-NETWORK-rust`:
+
+```
+curl -fLO https://raw.githubusercontent.com/kalashnikovski/cvn_rust/main/deploy/install_seed.sh
+bash install_seed.sh cvn_testnet TAG
+bash install_seed.sh devnet TAG BITCOIN_HEIGHT HOST,HOST,...
+```
+
+(One of the last two: `TAG` is the release, such as `v5.0.0-rc17`; the development network has no seeds of its own and is given the Bitcoin height it starts from and its machines' addresses.) The node need not be one of the network's listed seeds, and should not be.
 
 ```
 git clone https://github.com/kalashnikovski/cvn_explorer
@@ -181,3 +189,4 @@ GitHub runs them on Linux at every push (`.github/workflows/tests.yml`). The tes
 - An address's check digits are not worked out. Any text of the right shape (`CVN_` and 48 hex digits) is treated as an address that has not been paid yet.
 - Only `devnet` and `cvn_testnet` are known. A new network needs its name added in `src/main.rs`.
 - There are no charts.
+- **With the Rust node, the scripts in `deploy/` have not run.** The explorer itself was tried against a Rust node on the development network on 13 December 2026, on a Windows machine: it read 2,693 blocks, kept in step, and `check` found nothing that differed. That chain held no transfer, so nothing with a fee, a sweep or the vault was seen there. The install on a server has only run reading from a node somewhere else, and the Rust node's own `install_seed.sh` had not been run on a server when this was written.

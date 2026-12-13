@@ -5,8 +5,10 @@
 #
 # The explorer reads blocks from a CVN node and keeps its own index. It
 # should have a node of its own on this same server, set up first with
-# deploy/install_seed.sh from the node's repository. That node need not be
-# one of the network's listed seeds, and should not be: a seed does one job.
+# deploy/install_seed.sh from the node's repository,
+# https://github.com/kalashnikovski/cvn_rust (the Rust program; its service
+# is cvn-seed-NETWORK-rust). That node need not be one of the network's
+# listed seeds, and should not be: a seed does one job.
 #
 # Run as root, once for each network the server should show:
 #
@@ -96,7 +98,8 @@ if ! curl -s --max-time 15 "$NODE/tip" | grep -q current_height; then
   echo "No node answered at $NODE/tip."
   if [ "$NODE" = "http://127.0.0.1:$NODE_PORT" ]; then
     echo "Set a $NETWORK node up on this server first, with deploy/install_seed.sh from"
-    echo "https://github.com/kalashnikovski/cvn_node, and run this again."
+    echo "https://github.com/kalashnikovski/cvn_rust (deploy/README.md there says how),"
+    echo "and run this again."
   fi
   exit 1
 fi
@@ -176,7 +179,7 @@ UNIT_FILE="/etc/systemd/system/$UNIT.service"
 cat > "$UNIT_FILE" <<EOF
 [Unit]
 Description=Covenant Standard (CVN) block explorer, $NETWORK
-After=network-online.target cvn-seed-$NETWORK.service
+After=network-online.target cvn-seed-$NETWORK-rust.service cvn-seed-$NETWORK.service
 Wants=network-online.target
 
 [Service]
